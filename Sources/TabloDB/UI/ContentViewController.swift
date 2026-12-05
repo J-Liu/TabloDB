@@ -115,6 +115,14 @@ class ContentViewController: NSViewController {
         tableView.dataSource = self
         tableView.delegate = self
 
+        // Setup context menu
+        let menu = NSMenu()
+        menu.addItem(NSMenuItem(title: L("table.context.delete"), action: #selector(contextDeleteRow), keyEquivalent: ""))
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(NSMenuItem(title: L("table.context.editCell"), action: #selector(contextEditCell), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: L("table.context.clearCell"), action: #selector(contextClearCell), keyEquivalent: ""))
+        tableView.menu = menu
+
         scrollView.documentView = tableView
         containerStack.addArrangedSubview(scrollView)
 
@@ -532,6 +540,49 @@ class ContentViewController: NSViewController {
         refresh()
     }
 
+    // MARK: - Context Menu Actions
+
+    @objc private func contextDeleteRow() {
+        let row = tableView.clickedRow
+        guard row >= 0 else { return }
+
+        // Select the clicked row
+        tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+
+        // Use existing delete logic
+        deleteRow()
+    }
+
+    @objc private func contextEditCell() {
+        let row = tableView.clickedRow
+        let column = tableView.clickedColumn
+        guard row >= 0 && column >= 0 else { return }
+        guard canEdit else { return }
+
+        // Select the clicked row
+        tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+
+        // Start editing the clicked cell
+        if let cellView = tableView.view(atColumn: column, row: row, makeIfNecessary: false) as? EditableCellView {
+            cellView.startEditingFromTable()
+        }
+    }
+
+    @objc private func contextClearCell() {
+        let row = tableView.clickedRow
+        let column = tableView.clickedColumn
+        guard row >= 0 && column >= 0 else { return }
+        guard canEdit else { return }
+
+        // Select the clicked row
+        tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+
+        // Clear the cell and start editing
+        if let cellView = tableView.view(atColumn: column, row: row, makeIfNecessary: false) as? EditableCellView {
+            cellView.clearAndEdit()
+        }
+    }
+
     private func saveEdit(row: Int, column: Int, newValue: Any?) {
         guard let connection = currentConnection,
               let tableInfo = currentTable,
@@ -828,6 +879,11 @@ class EditableCellView: NSTableCellView, NSTextFieldDelegate {
     }
 
     func startEditingFromTable() {
+        startEditing()
+    }
+
+    func clearAndEdit() {
+        editField.stringValue = ""
         startEditing()
     }
 

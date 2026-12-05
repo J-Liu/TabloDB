@@ -147,6 +147,9 @@ private let localizedStrings: [AppLanguage: [String: String]] = [
         "table.error": "Error",
         "table.rowCount": "%d rows",
         "table.page": "Page %d of %d",
+        "table.context.delete": "Delete Row",
+        "table.context.editCell": "Edit Cell",
+        "table.context.clearCell": "Clear Cell",
 
         // Overview
         "overview.name": "Name",
@@ -303,6 +306,9 @@ private let localizedStrings: [AppLanguage: [String: String]] = [
         "table.error": "错误",
         "table.rowCount": "%d 行",
         "table.page": "第 %d 页，共 %d 页",
+        "table.context.delete": "删除行",
+        "table.context.editCell": "编辑单元格",
+        "table.context.clearCell": "清空单元格",
 
         // Overview
         "overview.name": "名称",
@@ -459,6 +465,9 @@ private let localizedStrings: [AppLanguage: [String: String]] = [
         "table.error": "錯誤",
         "table.rowCount": "%d 列",
         "table.page": "第 %d 頁，共 %d 頁",
+        "table.context.delete": "刪除列",
+        "table.context.editCell": "編輯儲存格",
+        "table.context.clearCell": "清空儲存格",
 
         // Overview
         "overview.name": "名稱",
