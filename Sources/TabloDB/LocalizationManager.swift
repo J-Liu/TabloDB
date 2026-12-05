@@ -148,6 +148,7 @@ private let localizedStrings: [AppLanguage: [String: String]] = [
         "table.rowCount": "%d rows",
         "table.page": "Page %d of %d",
         "table.context.delete": "Delete Row",
+        "table.context.deleteSelected": "Delete Selected Rows",
         "table.context.editCell": "Edit Cell",
         "table.context.clearCell": "Clear Cell",
 
@@ -307,6 +308,7 @@ private let localizedStrings: [AppLanguage: [String: String]] = [
         "table.rowCount": "%d 行",
         "table.page": "第 %d 页，共 %d 页",
         "table.context.delete": "删除行",
+        "table.context.deleteSelected": "删除选定行",
         "table.context.editCell": "编辑单元格",
         "table.context.clearCell": "清空单元格",
 
@@ -466,6 +468,7 @@ private let localizedStrings: [AppLanguage: [String: String]] = [
         "table.rowCount": "%d 列",
         "table.page": "第 %d 頁，共 %d 頁",
         "table.context.delete": "刪除列",
+        "table.context.deleteSelected": "刪除選定列",
         "table.context.editCell": "編輯儲存格",
         "table.context.clearCell": "清空儲存格",
 

@@ -116,12 +116,8 @@ class ContentViewController: NSViewController {
         tableView.delegate = self
 
         // Setup context menu
-        let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: L("table.context.delete"), action: #selector(contextDeleteRow), keyEquivalent: ""))
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: L("table.context.editCell"), action: #selector(contextEditCell), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: L("table.context.clearCell"), action: #selector(contextClearCell), keyEquivalent: ""))
-        tableView.menu = menu
+        tableView.menu = NSMenu()
+        tableView.menu?.delegate = self
 
         scrollView.documentView = tableView
         containerStack.addArrangedSubview(scrollView)
@@ -553,6 +549,11 @@ class ContentViewController: NSViewController {
         deleteRow()
     }
 
+    @objc private func contextDeleteSelectedRows() {
+        // Use existing delete logic for multiple selected rows
+        deleteRow()
+    }
+
     @objc private func contextEditCell() {
         let row = tableView.clickedRow
         let column = tableView.clickedColumn
@@ -794,6 +795,29 @@ extension ContentViewController: NSTableViewDelegate {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(copiedText, forType: .string)
+    }
+}
+
+extension ContentViewController: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        // Clear existing items
+        menu.removeAllItems()
+
+        let selectedRows = tableView.selectedRowIndexes
+        let clickedRow = tableView.clickedRow
+        let clickedColumn = tableView.clickedColumn
+
+        // If multiple rows are selected and clicked row is in selection
+        if selectedRows.count > 1 && selectedRows.contains(clickedRow) {
+            // Multi-row selection mode: only show delete
+            menu.addItem(NSMenuItem(title: L("table.context.deleteSelected"), action: #selector(contextDeleteSelectedRows), keyEquivalent: ""))
+        } else if clickedRow >= 0 && clickedColumn >= 0 && canEdit {
+            // Single cell mode: show all options
+            menu.addItem(NSMenuItem(title: L("table.context.delete"), action: #selector(contextDeleteRow), keyEquivalent: ""))
+            menu.addItem(NSMenuItem.separator())
+            menu.addItem(NSMenuItem(title: L("table.context.editCell"), action: #selector(contextEditCell), keyEquivalent: ""))
+            menu.addItem(NSMenuItem(title: L("table.context.clearCell"), action: #selector(contextClearCell), keyEquivalent: ""))
+        }
     }
 }
 
