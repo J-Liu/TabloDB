@@ -131,6 +131,23 @@ class ContentViewController: NSViewController {
         super.viewDidLoad()
         view.wantsLayer = true
         showEmptyState()
+        setupKeyboardShortcut()
+    }
+
+    private func setupKeyboardShortcut() {
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self = self else { return event }
+
+            // Cmd+Delete
+            if event.modifierFlags.contains(.command) && event.keyCode == 51 {
+                if !self.tableView.selectedRowIndexes.isEmpty {
+                    self.deleteRow()
+                    return nil
+                }
+            }
+
+            return event
+        }
     }
 
     func displayTable(_ tableInfo: TableInfo?) {
