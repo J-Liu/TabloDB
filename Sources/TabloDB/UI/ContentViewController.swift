@@ -482,15 +482,39 @@ class ContentViewController: NSViewController {
         guard let connection = currentConnection,
               let tableInfo = currentTable else { return }
 
-        // Get table columns directly from TableInfo
-        let columns = tableInfo.columns.map { $0.name }
+        // Get table columns and build INSERT with proper defaults
         var insertColumns: [String] = []
         var insertValues: [String] = []
 
-        for col in columns {
+        for colInfo in tableInfo.columns {
             // Skip primary key columns (auto-generated)
-            if !primaryKeyColumns.contains(col) {
-                insertColumns.append(col)
+            if primaryKeyColumns.contains(colInfo.name) {
+                continue
+            }
+
+            insertColumns.append(colInfo.name)
+
+            // Determine value based on constraints
+            if !colInfo.isNullable {
+                // NOT NULL column - need a default value
+                let colType = colInfo.type.lowercased()
+                switch colType {
+                case "integer", "int", "bigint", "smallint", "tinyint":
+                    insertValues.append("0")
+                case "real", "double", "float", "decimal", "numeric":
+                    insertValues.append("0.0")
+                case "boolean", "bool":
+                    insertValues.append("0")
+                case "text", "varchar", "char", "nvarchar", "string":
+                    insertValues.append("''")
+                case "date", "datetime", "timestamp":
+                    insertValues.append("''")
+                default:
+                    // Unknown type, use empty string
+                    insertValues.append("''")
+                }
+            } else {
+                // Nullable column - can use NULL
                 insertValues.append("NULL")
             }
         }
