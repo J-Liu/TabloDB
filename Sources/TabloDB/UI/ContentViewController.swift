@@ -24,6 +24,7 @@ class ContentViewController: NSViewController {
     private var rowIdentifiers: [[String: Any]] = []
     private var sortColumn: String?
     private var sortAscending: Bool = true
+    private var pendingNewRowId: Any?  // Track newly inserted row for cancel
 
     // Database overview mode
     private var isOverviewMode = false
@@ -481,14 +482,108 @@ class ContentViewController: NSViewController {
         guard let connection = currentConnection,
               let tableInfo = currentTable else { return }
 
-        let insertSQL = "INSERT INTO \(tableInfo.name) DEFAULT VALUES"
+        // Get table columns directly from TableInfo
+        let columns = tableInfo.columns.map { $0.name }
+        var insertColumns: [String] = []
+        var insertValues: [String] = []
+
+        for col in columns {
+            // Skip primary key columns (auto-generated)
+            if !primaryKeyColumns.contains(col) {
+                insertColumns.append(col)
+                insertValues.append("NULL")
+            }
+        }
+
+        let columnsStr = insertColumns.isEmpty ? "" : "(\(insertColumns.joined(separator: ", ")))"
+        let valuesStr = insertValues.isEmpty ? "DEFAULT VALUES" : "VALUES (\(insertValues.joined(separator: ", ")))"
+        let insertSQL = "INSERT INTO \(tableInfo.name) \(columnsStr) \(valuesStr)"
 
         do {
             try connection.executeUpdate(insertSQL)
+
+            // Get the last inserted rowid
+            let rowidResult = try connection.executeQuery("SELECT last_insert_rowid()")
+            if let rowid = rowidResult.rows.first?.first {
+                pendingNewRowId = rowid
+            }
+
             refresh()
+
+            // Start editing the first editable cell of the new row
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                self?.startEditingNewRow()
+            }
         } catch {
             showError(message: error.localizedDescription)
         }
+    }
+
+    private func startEditingNewRow() {
+        guard pendingNewRowId != nil else { return }
+
+        // Find the newly inserted row
+        let newRow = findNewRow()
+        guard newRow >= 0 else {
+            pendingNewRowId = nil
+            return
+        }
+
+        // Scroll to and select the new row
+        tableView.selectRowIndexes(IndexSet(integer: newRow), byExtendingSelection: false)
+        tableView.scrollRowToVisible(newRow)
+
+        // Start editing first editable column
+        let startCol = primaryKeyColumns.isEmpty ? 1 : 0
+        if startCol < tableView.numberOfColumns {
+            if let cellView = tableView.view(atColumn: startCol, row: newRow, makeIfNecessary: false) as? EditableCellView {
+                cellView.isNewRow = true
+                cellView.onCancelNewRow = { [weak self] in
+                    self?.cancelNewRow()
+                }
+                cellView.startEditingFromTable()
+            }
+        }
+    }
+
+    private func findNewRow() -> Int {
+        guard let rowid = pendingNewRowId else { return -1 }
+
+        for (index, identifier) in rowIdentifiers.enumerated() {
+            if primaryKeyColumns.isEmpty {
+                if identifier["rowid"] != nil && String(describing: identifier["rowid"]) == String(describing: rowid) {
+                    return index
+                }
+            } else {
+                // For tables with primary key, check if this matches
+                let match = primaryKeyColumns.allSatisfy { col in
+                    identifier[col] != nil
+                }
+                if match {
+                    return index
+                }
+            }
+        }
+        return -1
+    }
+
+    private func cancelNewRow() {
+        guard let connection = currentConnection,
+              let tableInfo = currentTable,
+              let rowid = pendingNewRowId else {
+            pendingNewRowId = nil
+            return
+        }
+
+        let sql = "DELETE FROM \(tableInfo.name) WHERE rowid = \(rowid)"
+        do {
+            try connection.executeUpdate(sql)
+        } catch {
+            // Ignore errors when canceling
+        }
+
+        pendingNewRowId = nil
+        refresh()
     }
 
     @objc private func deleteRow() {
@@ -607,6 +702,9 @@ class ContentViewController: NSViewController {
               let result = queryResult,
               row < rowIdentifiers.count,
               column < result.columns.count else { return }
+
+        // Clear pending new row since user is editing it
+        pendingNewRowId = nil
 
         let columnName = result.columns[column]
 
@@ -830,10 +928,15 @@ extension ContentViewController: NSMenuDelegate {
             menu.addItem(NSMenuItem(title: L("table.context.deleteSelected"), action: #selector(contextDeleteSelectedRows), keyEquivalent: ""))
         } else if clickedRow >= 0 && clickedColumn >= 0 && canEdit {
             // Single cell mode: show all options
+            menu.addItem(NSMenuItem(title: L("table.context.addRow"), action: #selector(addRow), keyEquivalent: ""))
+            menu.addItem(NSMenuItem.separator())
             menu.addItem(NSMenuItem(title: L("table.context.delete"), action: #selector(contextDeleteRow), keyEquivalent: ""))
             menu.addItem(NSMenuItem.separator())
             menu.addItem(NSMenuItem(title: L("table.context.editCell"), action: #selector(contextEditCell), keyEquivalent: ""))
             menu.addItem(NSMenuItem(title: L("table.context.clearCell"), action: #selector(contextClearCell), keyEquivalent: ""))
+        } else if canEdit {
+            // Empty area or non-editable area: show add row option
+            menu.addItem(NSMenuItem(title: L("table.context.addRow"), action: #selector(addRow), keyEquivalent: ""))
         }
     }
 }
@@ -842,6 +945,8 @@ class EditableCellView: NSTableCellView, NSTextFieldDelegate {
     private var valueLabel: NSTextField!
     private var editField: NSTextField!
     var onEdit: ((Any?) -> Void)?
+    var onCancelNewRow: (() -> Void)?
+    var isNewRow = false
     private var originalValue: String = ""
     private var isEditing = false
 
@@ -1005,6 +1110,10 @@ class EditableCellView: NSTableCellView, NSTextFieldDelegate {
     }
 
     private func cancelEditing() {
+        if isNewRow {
+            isNewRow = false
+            onCancelNewRow?()
+        }
         editField.stringValue = originalValue
         finishEditing(cancelled: true)
     }
