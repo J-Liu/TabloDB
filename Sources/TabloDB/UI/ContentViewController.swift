@@ -24,7 +24,7 @@ class ContentViewController: NSViewController {
     private var rowIdentifiers: [[String: Any]] = []
     private var sortColumn: String?
     private var sortAscending: Bool = true
-    private var pendingNewRowId: Any?  // Track newly inserted row for cancel
+    private var pendingNewRowIndex: Int?  // Track pending new row in UI (not yet saved to DB)
 
     // Database overview mode
     private var isOverviewMode = false
@@ -479,135 +479,82 @@ class ContentViewController: NSViewController {
     }
 
     @objc private func addRow() {
-        guard let connection = currentConnection,
-              let tableInfo = currentTable else { return }
+        guard currentTable != nil else { return }
 
-        // Get table columns and build INSERT with proper defaults
-        var insertColumns: [String] = []
-        var insertValues: [String] = []
+        // Add an empty row to local data (not to database yet)
+        var columns: [String] = []
+        var emptyRow: [Any?] = []
 
-        for colInfo in tableInfo.columns {
-            // Skip primary key columns (auto-generated)
-            if primaryKeyColumns.contains(colInfo.name) {
-                continue
-            }
-
-            insertColumns.append(colInfo.name)
-
-            // Determine value based on constraints
-            if !colInfo.isNullable {
-                // NOT NULL column - need a default value
-                let colType = colInfo.type.lowercased()
-                switch colType {
-                case "integer", "int", "bigint", "smallint", "tinyint":
-                    insertValues.append("0")
-                case "real", "double", "float", "decimal", "numeric":
-                    insertValues.append("0.0")
-                case "boolean", "bool":
-                    insertValues.append("0")
-                case "text", "varchar", "char", "nvarchar", "string":
-                    insertValues.append("''")
-                case "date", "datetime", "timestamp":
-                    insertValues.append("''")
-                default:
-                    // Unknown type, use empty string
-                    insertValues.append("''")
-                }
-            } else {
-                // Nullable column - can use NULL
-                insertValues.append("NULL")
+        if let result = queryResult {
+            columns = result.columns
+            emptyRow = Array(repeating: nil, count: columns.count)
+        } else {
+            // No data loaded yet, create columns from table info
+            if let tableInfo = currentTable {
+                columns = tableInfo.columns.map { $0.name }
+                emptyRow = Array(repeating: nil, count: columns.count)
             }
         }
 
-        let columnsStr = insertColumns.isEmpty ? "" : "(\(insertColumns.joined(separator: ", ")))"
-        let valuesStr = insertValues.isEmpty ? "DEFAULT VALUES" : "VALUES (\(insertValues.joined(separator: ", ")))"
-        let insertSQL = "INSERT INTO \(tableInfo.name) \(columnsStr) \(valuesStr)"
-
-        do {
-            try connection.executeUpdate(insertSQL)
-
-            // Get the last inserted rowid
-            let rowidResult = try connection.executeQuery("SELECT last_insert_rowid()")
-            if let rowid = rowidResult.rows.first?.first {
-                pendingNewRowId = rowid
-            }
-
-            refresh()
-
-            // Start editing the first editable cell of the new row
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-                self?.startEditingNewRow()
-            }
-        } catch {
-            showError(message: error.localizedDescription)
+        // Add rowid placeholder if needed
+        if primaryKeyColumns.isEmpty && !columns.contains("rowid") {
+            columns.insert("rowid", at: 0)
+            emptyRow.insert(nil, at: 0)
         }
-    }
 
-    private func startEditingNewRow() {
-        guard pendingNewRowId != nil else { return }
+        // Create new result with added row
+        var existingRows = queryResult?.rows ?? []
+        existingRows.append(emptyRow)
 
-        // Find the newly inserted row
-        let newRow = findNewRow()
-        guard newRow >= 0 else {
-            pendingNewRowId = nil
-            return
-        }
+        // Add placeholder identifier for the new row
+        rowIdentifiers.append(["rowid": "new"])
+
+        queryResult = QueryResult(columns: columns, rows: existingRows, error: nil)
+
+        // Track the pending new row index
+        pendingNewRowIndex = existingRows.count - 1
+
+        // Refresh table and start editing
+        tableView.reloadData()
 
         // Scroll to and select the new row
-        tableView.selectRowIndexes(IndexSet(integer: newRow), byExtendingSelection: false)
-        tableView.scrollRowToVisible(newRow)
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, let rowIndex = self.pendingNewRowIndex else { return }
+            self.tableView.selectRowIndexes(IndexSet(integer: rowIndex), byExtendingSelection: false)
+            self.tableView.scrollRowToVisible(rowIndex)
 
-        // Start editing first editable column
-        let startCol = primaryKeyColumns.isEmpty ? 1 : 0
-        if startCol < tableView.numberOfColumns {
-            if let cellView = tableView.view(atColumn: startCol, row: newRow, makeIfNecessary: false) as? EditableCellView {
-                cellView.isNewRow = true
-                cellView.onCancelNewRow = { [weak self] in
-                    self?.cancelNewRow()
-                }
-                cellView.startEditingFromTable()
-            }
-        }
-    }
-
-    private func findNewRow() -> Int {
-        guard let rowid = pendingNewRowId else { return -1 }
-
-        for (index, identifier) in rowIdentifiers.enumerated() {
-            if primaryKeyColumns.isEmpty {
-                if identifier["rowid"] != nil && String(describing: identifier["rowid"]) == String(describing: rowid) {
-                    return index
-                }
-            } else {
-                // For tables with primary key, check if this matches
-                let match = primaryKeyColumns.allSatisfy { col in
-                    identifier[col] != nil
-                }
-                if match {
-                    return index
+            // Start editing first editable column
+            let startCol = self.primaryKeyColumns.isEmpty ? 1 : 0
+            if startCol < self.tableView.numberOfColumns {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                    guard let self = self else { return }
+                    if let cellView = self.tableView.view(atColumn: startCol, row: rowIndex, makeIfNecessary: true) as? EditableCellView {
+                        cellView.isNewRow = true
+                        cellView.onCancelNewRow = { [weak self] in
+                            self?.cancelNewRow()
+                        }
+                        cellView.startEditingFromTable()
+                    }
                 }
             }
         }
-        return -1
     }
 
     private func cancelNewRow() {
-        guard let connection = currentConnection,
-              let tableInfo = currentTable,
-              let rowid = pendingNewRowId else {
-            pendingNewRowId = nil
-            return
+        guard let rowIndex = pendingNewRowIndex else { return }
+
+        // Remove the pending row from local data
+        if var rows = queryResult?.rows, rowIndex < rows.count {
+            rows.remove(at: rowIndex)
+            queryResult = QueryResult(columns: queryResult?.columns ?? [], rows: rows, error: nil)
         }
 
-        let sql = "DELETE FROM \(tableInfo.name) WHERE rowid = \(rowid)"
-        do {
-            try connection.executeUpdate(sql)
-        } catch {
-            // Ignore errors when canceling
+        if rowIndex < rowIdentifiers.count {
+            rowIdentifiers.remove(at: rowIndex)
         }
 
-        pendingNewRowId = nil
-        refresh()
+        pendingNewRowIndex = nil
+        tableView.reloadData()
     }
 
     @objc private func deleteRow() {
@@ -724,11 +671,17 @@ class ContentViewController: NSViewController {
         guard let connection = currentConnection,
               let tableInfo = currentTable,
               let result = queryResult,
-              row < rowIdentifiers.count,
               column < result.columns.count else { return }
 
-        // Clear pending new row since user is editing it
-        pendingNewRowId = nil
+        // Check if this is a pending new row
+        if row == pendingNewRowIndex {
+            // Insert the new row to database
+            insertNewRow(row: row, column: column, newValue: newValue)
+            return
+        }
+
+        // Regular update for existing rows
+        guard row < rowIdentifiers.count else { return }
 
         let columnName = result.columns[column]
 
@@ -771,6 +724,86 @@ class ContentViewController: NSViewController {
             var updatedRows = result.rows
             updatedRows[row][column] = newValue
             queryResult = QueryResult(columns: result.columns, rows: updatedRows, error: nil)
+        } catch {
+            showError(message: error.localizedDescription)
+        }
+    }
+
+    private func insertNewRow(row: Int, column: Int, newValue: Any?) {
+        guard let connection = currentConnection,
+              let tableInfo = currentTable,
+              let result = queryResult else { return }
+
+        // Build INSERT statement using the current row data
+        var insertColumns: [String] = []
+        var insertValues: [String] = []
+
+        // Get the current row data from local storage
+        let currentRow = result.rows[row]
+
+        // Start from appropriate column index (skip rowid if present)
+        let startIdx = primaryKeyColumns.isEmpty ? 1 : 0
+
+        for i in startIdx..<result.columns.count {
+            let colName = result.columns[i]
+            let colInfo = tableInfo.columns.first { $0.name == colName }
+
+            // Skip primary key columns (auto-generated)
+            if primaryKeyColumns.contains(colName) {
+                continue
+            }
+
+            insertColumns.append(colName)
+
+            // Use the edited value if this is the edited column, otherwise use current row value
+            var cellValue: Any?
+            if i == column {
+                cellValue = newValue
+            } else {
+                cellValue = currentRow[i]
+            }
+
+            // Build value string
+            if let value = cellValue {
+                if let strValue = value as? String {
+                    let escaped = strValue.replacingOccurrences(of: "'", with: "''")
+                    insertValues.append("'\(escaped)'")
+                } else {
+                    insertValues.append("\(value)")
+                }
+            } else {
+                // Check if column has NOT NULL constraint
+                if let info = colInfo, !info.isNullable {
+                    // Provide default based on type
+                    let colType = info.type.lowercased()
+                    switch colType {
+                    case "integer", "int", "bigint", "smallint", "tinyint":
+                        insertValues.append("0")
+                    case "real", "double", "float", "decimal", "numeric":
+                        insertValues.append("0.0")
+                    case "boolean", "bool":
+                        insertValues.append("0")
+                    default:
+                        insertValues.append("''")
+                    }
+                } else {
+                    insertValues.append("NULL")
+                }
+            }
+        }
+
+        let columnsStr = insertColumns.isEmpty ? "" : "(\(insertColumns.joined(separator: ", ")))"
+        let valuesStr = insertValues.isEmpty ? "DEFAULT VALUES" : "VALUES (\(insertValues.joined(separator: ", ")))"
+        let insertSQL = "INSERT INTO \(tableInfo.name) \(columnsStr) \(valuesStr)"
+
+        do {
+            try connection.executeUpdate(insertSQL)
+
+            // Clear pending state
+            pendingNewRowIndex = nil
+
+            // Refresh data from database to get the actual inserted row
+            refresh()
         } catch {
             showError(message: error.localizedDescription)
         }
