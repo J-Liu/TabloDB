@@ -711,13 +711,39 @@ class ContentViewController: NSViewController {
                 let targetPage = position / pageSize
                 currentOffset = targetPage * pageSize
 
-                // Load that page
-                loadTableData(tableInfo: tableInfo)
-                loadRowCount(tableInfo: tableInfo)
+                // Load that page and wait for it to complete
+                if let connection = DatabaseManager.shared.connections.first(where: { $0.isConnected() }) {
+                    currentConnection = connection
 
-                // After loading, locate the row
+                    // Build query with rowid if available
+                    var sql: String
+                    let orderClause: String
+                    if let sortCol = sortColumn {
+                        orderClause = " ORDER BY \(sortCol) \(sortAscending ? "ASC" : "DESC")"
+                    } else {
+                        orderClause = ""
+                    }
+
+                    if primaryKeyColumns.isEmpty {
+                        sql = "SELECT rowid, * FROM \(tableInfo.name)\(orderClause) LIMIT \(pageSize) OFFSET \(currentOffset)"
+                    } else {
+                        sql = "SELECT * FROM \(tableInfo.name)\(orderClause) LIMIT \(pageSize) OFFSET \(currentOffset)"
+                    }
+
+                    if let queryRes = try? connection.executeQuery(sql) {
+                        queryResult = queryRes
+                        extractRowIdentifiers(result: queryRes)
+                    }
+                }
+
+                // Update UI on main thread
                 DispatchQueue.main.async { [weak self] in
-                    self?.locateRow(rowid: rowid)
+                    guard let self = self else { return }
+                    self.tableView.reloadData()
+                    self.updatePageInfo()
+
+                    // Now locate the row
+                    self.locateRow(rowid: rowid)
                 }
             }
         } catch {
@@ -963,18 +989,63 @@ extension ContentViewController: NSTableViewDelegate {
             cell?.onCommitNewRow = { [weak self] in
                 self?.commitNewRow()
             }
+            cell?.onTab = { [weak self] forward in
+                self?.moveToNextCell(row: row, column: columnIndex, forward: forward)
+            }
             cell?.onEdit = nil  // Don't use normal save for new row
         } else {
             cell?.isNewRow = false
             cell?.onCancelNewRow = nil
             cell?.onLocalUpdate = nil
             cell?.onCommitNewRow = nil
+            cell?.onTab = { [weak self] forward in
+                self?.moveToNextCell(row: row, column: columnIndex, forward: forward)
+            }
             cell?.onEdit = { [weak self] newValue in
                 self?.saveEdit(row: row, column: columnIndex, newValue: newValue)
             }
         }
 
         return cell
+    }
+
+    private func moveToNextCell(row: Int, column: Int, forward: Bool) {
+        let totalColumns = tableView.numberOfColumns
+        let totalRows = tableView.numberOfRows
+
+        // Skip rowid column if present
+        let startCol = primaryKeyColumns.isEmpty ? 1 : 0
+
+        var nextCol = column
+        var nextRow = row
+
+        if forward {
+            nextCol += 1
+            if nextCol >= totalColumns {
+                nextCol = startCol
+                nextRow += 1
+            }
+        } else {
+            nextCol -= 1
+            if nextCol < startCol {
+                nextCol = totalColumns - 1
+                nextRow -= 1
+            }
+        }
+
+        // Check bounds
+        guard nextRow >= 0 && nextRow < totalRows && nextCol >= startCol && nextCol < totalColumns else { return }
+
+        // Select the new row
+        tableView.selectRowIndexes(IndexSet(integer: nextRow), byExtendingSelection: false)
+
+        // Start editing the next cell
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            if let cellView = self.tableView.view(atColumn: nextCol, row: nextRow, makeIfNecessary: true) as? EditableCellView {
+                cellView.startEditingFromTable()
+            }
+        }
     }
 
     private func overviewCell(tableView: NSTableView, tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -1125,6 +1196,7 @@ class EditableCellView: NSTableCellView, NSTextFieldDelegate {
     var onCancelNewRow: (() -> Void)?
     var onLocalUpdate: ((Any?) -> Void)?  // For new row: update local data only
     var onCommitNewRow: (() -> Void)?     // For new row: commit to database
+    var onTab: ((Bool) -> Void)?          // Tab navigation: true = forward, false = backward
     var isNewRow = false
     private var originalValue: String = ""
     private var isEditing = false
@@ -1229,6 +1301,34 @@ class EditableCellView: NSTableCellView, NSTextFieldDelegate {
                 onCommitNewRow?()
                 return true
             }
+        }
+        if commandSelector == #selector(NSResponder.insertTab(_:)) {
+            // Tab key - move to next cell
+            if isEditing && editField.stringValue != originalValue {
+                if isNewRow {
+                    applyLocalUpdate()
+                } else {
+                    applyEdit()
+                }
+            } else {
+                finishEditing(cancelled: false)
+            }
+            onTab?(true)  // true = forward
+            return true
+        }
+        if commandSelector == #selector(NSResponder.insertBacktab(_:)) {
+            // Shift+Tab - move to previous cell
+            if isEditing && editField.stringValue != originalValue {
+                if isNewRow {
+                    applyLocalUpdate()
+                } else {
+                    applyEdit()
+                }
+            } else {
+                finishEditing(cancelled: false)
+            }
+            onTab?(false)  // false = backward
+            return true
         }
         return false
     }
