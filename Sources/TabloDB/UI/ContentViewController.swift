@@ -25,6 +25,7 @@ class ContentViewController: NSViewController {
     private var sortColumn: String?
     private var sortAscending: Bool = true
     private var pendingNewRowIndex: Int?  // Track pending new row in UI (not yet saved to DB)
+    private var isLocatingRow = false     // Prevent interference with user selection
 
     // Database overview mode
     private var isOverviewMode = false
@@ -666,6 +667,9 @@ class ContentViewController: NSViewController {
     }
 
     private func locateRow(rowid: Any) {
+        guard !isLocatingRow else { return }
+        isLocatingRow = true
+
         // First try to find in current page
         for (index, identifier) in rowIdentifiers.enumerated() {
             if let id = identifier["rowid"] {
@@ -675,6 +679,7 @@ class ContentViewController: NSViewController {
                         guard let self = self else { return }
                         self.tableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
                         self.tableView.scrollRowToVisible(index)
+                        self.isLocatingRow = false
                     }
                     return
                 }
@@ -686,9 +691,12 @@ class ContentViewController: NSViewController {
     }
 
     private func locateRowInOtherPage(rowid: Any) {
-        guard let connection = currentConnection,
+        guard let _ = currentConnection,
               let tableInfo = currentTable,
-              let total = totalRowCount else { return }
+              let total = totalRowCount else {
+            isLocatingRow = false
+            return
+        }
 
         // For new rows, they are typically at the end (rowid is auto-increment)
         // Calculate the last page
@@ -725,8 +733,17 @@ class ContentViewController: NSViewController {
             self.tableView.reloadData()
             self.updatePageInfo()
 
-            // Now locate the row
-            self.locateRow(rowid: rowid)
+            // Now locate the row in the loaded data
+            for (index, identifier) in self.rowIdentifiers.enumerated() {
+                if let id = identifier["rowid"] {
+                    if String(describing: id) == String(describing: rowid) {
+                        self.tableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+                        self.tableView.scrollRowToVisible(index)
+                        break
+                    }
+                }
+            }
+            self.isLocatingRow = false
         }
     }
 
