@@ -666,7 +666,7 @@ class ContentViewController: NSViewController {
     }
 
     private func locateRow(rowid: Any) {
-        // Find the row by rowid in the current data
+        // First try to find in current page
         for (index, identifier) in rowIdentifiers.enumerated() {
             if let id = identifier["rowid"] {
                 if String(describing: id) == String(describing: rowid) {
@@ -679,6 +679,49 @@ class ContentViewController: NSViewController {
                     return
                 }
             }
+        }
+
+        // Not in current page - need to find the correct page
+        locateRowInOtherPage(rowid: rowid)
+    }
+
+    private func locateRowInOtherPage(rowid: Any) {
+        guard let connection = currentConnection,
+              let tableInfo = currentTable else { return }
+
+        // Query to find how many rows come before this rowid
+        let positionSQL: String
+        if let sortCol = sortColumn {
+            // Need to get the sort column value for this rowid first, then count rows before it
+            let subquery = """
+                SELECT COUNT(*) FROM \(tableInfo.name) t1
+                WHERE t1.\(sortCol) \(sortAscending ? "<" : ">") (
+                    SELECT \(sortCol) FROM \(tableInfo.name) WHERE rowid = \(rowid)
+                )
+            """
+            positionSQL = subquery
+        } else {
+            positionSQL = "SELECT COUNT(*) FROM \(tableInfo.name) WHERE rowid < \(rowid)"
+        }
+
+        do {
+            let result = try connection.executeQuery(positionSQL)
+            if let position = result.rows.first?.first as? Int {
+                // Calculate the page
+                let targetPage = position / pageSize
+                currentOffset = targetPage * pageSize
+
+                // Load that page
+                loadTableData(tableInfo: tableInfo)
+                loadRowCount(tableInfo: tableInfo)
+
+                // After loading, locate the row
+                DispatchQueue.main.async { [weak self] in
+                    self?.locateRow(rowid: rowid)
+                }
+            }
+        } catch {
+            // If position query fails, just stay on current page
         }
     }
 
