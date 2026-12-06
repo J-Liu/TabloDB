@@ -648,10 +648,37 @@ class ContentViewController: NSViewController {
 
         do {
             try connection.executeUpdate(insertSQL)
+
+            // Get the last inserted rowid for locating the row after refresh
+            let rowidResult = try connection.executeQuery("SELECT last_insert_rowid()")
+            let insertedRowid = rowidResult.rows.first?.first
+
             pendingNewRowIndex = nil
             refresh()
+
+            // Locate and scroll to the newly inserted row
+            if let rowid = insertedRowid {
+                locateRow(rowid: rowid as Any)
+            }
         } catch {
             showError(message: error.localizedDescription)
+        }
+    }
+
+    private func locateRow(rowid: Any) {
+        // Find the row by rowid in the current data
+        for (index, identifier) in rowIdentifiers.enumerated() {
+            if let id = identifier["rowid"] {
+                if String(describing: id) == String(describing: rowid) {
+                    // Found the row - select and scroll to it
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self = self else { return }
+                        self.tableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+                        self.tableView.scrollRowToVisible(index)
+                    }
+                    return
+                }
+            }
         }
     }
 
