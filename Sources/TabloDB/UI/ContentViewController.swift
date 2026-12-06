@@ -687,67 +687,46 @@ class ContentViewController: NSViewController {
 
     private func locateRowInOtherPage(rowid: Any) {
         guard let connection = currentConnection,
-              let tableInfo = currentTable else { return }
+              let tableInfo = currentTable,
+              let total = totalRowCount else { return }
 
-        // Query to find how many rows come before this rowid
-        let positionSQL: String
-        if let sortCol = sortColumn {
-            // Need to get the sort column value for this rowid first, then count rows before it
-            let subquery = """
-                SELECT COUNT(*) FROM \(tableInfo.name) t1
-                WHERE t1.\(sortCol) \(sortAscending ? "<" : ">") (
-                    SELECT \(sortCol) FROM \(tableInfo.name) WHERE rowid = \(rowid)
-                )
-            """
-            positionSQL = subquery
-        } else {
-            positionSQL = "SELECT COUNT(*) FROM \(tableInfo.name) WHERE rowid < \(rowid)"
+        // For new rows, they are typically at the end (rowid is auto-increment)
+        // Calculate the last page
+        let lastPage = max(0, (total - 1) / pageSize)
+        currentOffset = lastPage * pageSize
+
+        // Load that page
+        if let connection = DatabaseManager.shared.connections.first(where: { $0.isConnected() }) {
+            currentConnection = connection
+
+            var sql: String
+            let orderClause: String
+            if let sortCol = sortColumn {
+                orderClause = " ORDER BY \(sortCol) \(sortAscending ? "ASC" : "DESC")"
+            } else {
+                orderClause = ""
+            }
+
+            if primaryKeyColumns.isEmpty {
+                sql = "SELECT rowid, * FROM \(tableInfo.name)\(orderClause) LIMIT \(pageSize) OFFSET \(currentOffset)"
+            } else {
+                sql = "SELECT * FROM \(tableInfo.name)\(orderClause) LIMIT \(pageSize) OFFSET \(currentOffset)"
+            }
+
+            if let queryRes = try? connection.executeQuery(sql) {
+                queryResult = queryRes
+                extractRowIdentifiers(result: queryRes)
+            }
         }
 
-        do {
-            let result = try connection.executeQuery(positionSQL)
-            if let position = result.rows.first?.first as? Int {
-                // Calculate the page
-                let targetPage = position / pageSize
-                currentOffset = targetPage * pageSize
+        // Update UI on main thread
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.tableView.reloadData()
+            self.updatePageInfo()
 
-                // Load that page and wait for it to complete
-                if let connection = DatabaseManager.shared.connections.first(where: { $0.isConnected() }) {
-                    currentConnection = connection
-
-                    // Build query with rowid if available
-                    var sql: String
-                    let orderClause: String
-                    if let sortCol = sortColumn {
-                        orderClause = " ORDER BY \(sortCol) \(sortAscending ? "ASC" : "DESC")"
-                    } else {
-                        orderClause = ""
-                    }
-
-                    if primaryKeyColumns.isEmpty {
-                        sql = "SELECT rowid, * FROM \(tableInfo.name)\(orderClause) LIMIT \(pageSize) OFFSET \(currentOffset)"
-                    } else {
-                        sql = "SELECT * FROM \(tableInfo.name)\(orderClause) LIMIT \(pageSize) OFFSET \(currentOffset)"
-                    }
-
-                    if let queryRes = try? connection.executeQuery(sql) {
-                        queryResult = queryRes
-                        extractRowIdentifiers(result: queryRes)
-                    }
-                }
-
-                // Update UI on main thread
-                DispatchQueue.main.async { [weak self] in
-                    guard let self = self else { return }
-                    self.tableView.reloadData()
-                    self.updatePageInfo()
-
-                    // Now locate the row
-                    self.locateRow(rowid: rowid)
-                }
-            }
-        } catch {
-            // If position query fails, just stay on current page
+            // Now locate the row
+            self.locateRow(rowid: rowid)
         }
     }
 
