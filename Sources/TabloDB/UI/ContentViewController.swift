@@ -533,10 +533,125 @@ class ContentViewController: NSViewController {
                         cellView.onCancelNewRow = { [weak self] in
                             self?.cancelNewRow()
                         }
+                        cellView.onLocalUpdate = { [weak self] newValue in
+                            self?.updateLocalData(row: rowIndex, column: startCol, newValue: newValue)
+                        }
+                        cellView.onCommitNewRow = { [weak self] in
+                            self?.commitNewRow()
+                        }
                         cellView.startEditingFromTable()
                     }
                 }
             }
+        }
+    }
+
+    private func updateLocalData(row: Int, column: Int, newValue: Any?) {
+        guard let result = queryResult, row < result.rows.count, column < result.columns.count else { return }
+
+        // Create a new rows array with the updated value
+        var updatedRows = result.rows
+        updatedRows[row][column] = newValue
+        queryResult = QueryResult(columns: result.columns, rows: updatedRows, error: nil)
+    }
+
+    private func commitNewRow() {
+        guard let rowIndex = pendingNewRowIndex,
+              let result = queryResult,
+              rowIndex < result.rows.count else {
+            pendingNewRowIndex = nil
+            return
+        }
+
+        // Show confirmation dialog
+        let alert = NSAlert()
+        alert.messageText = L("edit.confirm.title")
+        alert.informativeText = L("edit.confirm.message")
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: L("edit.confirm.save"))
+        alert.addButton(withTitle: L("edit.confirm.cancel"))
+
+        if let window = view.window {
+            alert.beginSheetModal(for: window) { [weak self] response in
+                if response == .alertFirstButtonReturn {
+                    self?.insertNewRowToDatabase()
+                } else {
+                    // User cancelled - keep the pending row in UI for further editing
+                }
+            }
+        }
+    }
+
+    private func insertNewRowToDatabase() {
+        guard let connection = currentConnection,
+              let tableInfo = currentTable,
+              let result = queryResult,
+              let rowIndex = pendingNewRowIndex,
+              rowIndex < result.rows.count else {
+            pendingNewRowIndex = nil
+            return
+        }
+
+        // Build INSERT statement using the current row data
+        let currentRow = result.rows[rowIndex]
+        var insertColumns: [String] = []
+        var insertValues: [String] = []
+
+        // Start from appropriate column index (skip rowid if present)
+        let startIdx = primaryKeyColumns.isEmpty ? 1 : 0
+
+        for i in startIdx..<result.columns.count {
+            let colName = result.columns[i]
+            let colInfo = tableInfo.columns.first { $0.name == colName }
+
+            // Skip primary key columns (auto-generated)
+            if primaryKeyColumns.contains(colName) {
+                continue
+            }
+
+            insertColumns.append(colName)
+
+            let cellValue = currentRow[i]
+
+            // Build value string
+            if let value = cellValue {
+                if let strValue = value as? String {
+                    let escaped = strValue.replacingOccurrences(of: "'", with: "''")
+                    insertValues.append("'\(escaped)'")
+                } else {
+                    insertValues.append("\(value)")
+                }
+            } else {
+                // Check if column has NOT NULL constraint
+                if let info = colInfo, !info.isNullable {
+                    // Provide default based on type
+                    let colType = info.type.lowercased()
+                    switch colType {
+                    case "integer", "int", "bigint", "smallint", "tinyint":
+                        insertValues.append("0")
+                    case "real", "double", "float", "decimal", "numeric":
+                        insertValues.append("0.0")
+                    case "boolean", "bool":
+                        insertValues.append("0")
+                    default:
+                        insertValues.append("''")
+                    }
+                } else {
+                    insertValues.append("NULL")
+                }
+            }
+        }
+
+        let columnsStr = insertColumns.isEmpty ? "" : "(\(insertColumns.joined(separator: ", ")))"
+        let valuesStr = insertValues.isEmpty ? "DEFAULT VALUES" : "VALUES (\(insertValues.joined(separator: ", ")))"
+        let insertSQL = "INSERT INTO \(tableInfo.name) \(columnsStr) \(valuesStr)"
+
+        do {
+            try connection.executeUpdate(insertSQL)
+            pendingNewRowIndex = nil
+            refresh()
+        } catch {
+            showError(message: error.localizedDescription)
         }
     }
 
@@ -673,14 +788,7 @@ class ContentViewController: NSViewController {
               let result = queryResult,
               column < result.columns.count else { return }
 
-        // Check if this is a pending new row
-        if row == pendingNewRowIndex {
-            // Insert the new row to database
-            insertNewRow(row: row, column: column, newValue: newValue)
-            return
-        }
-
-        // Regular update for existing rows
+        // Regular update for existing rows only
         guard row < rowIdentifiers.count else { return }
 
         let columnName = result.columns[column]
@@ -729,86 +837,6 @@ class ContentViewController: NSViewController {
         }
     }
 
-    private func insertNewRow(row: Int, column: Int, newValue: Any?) {
-        guard let connection = currentConnection,
-              let tableInfo = currentTable,
-              let result = queryResult else { return }
-
-        // Build INSERT statement using the current row data
-        var insertColumns: [String] = []
-        var insertValues: [String] = []
-
-        // Get the current row data from local storage
-        let currentRow = result.rows[row]
-
-        // Start from appropriate column index (skip rowid if present)
-        let startIdx = primaryKeyColumns.isEmpty ? 1 : 0
-
-        for i in startIdx..<result.columns.count {
-            let colName = result.columns[i]
-            let colInfo = tableInfo.columns.first { $0.name == colName }
-
-            // Skip primary key columns (auto-generated)
-            if primaryKeyColumns.contains(colName) {
-                continue
-            }
-
-            insertColumns.append(colName)
-
-            // Use the edited value if this is the edited column, otherwise use current row value
-            var cellValue: Any?
-            if i == column {
-                cellValue = newValue
-            } else {
-                cellValue = currentRow[i]
-            }
-
-            // Build value string
-            if let value = cellValue {
-                if let strValue = value as? String {
-                    let escaped = strValue.replacingOccurrences(of: "'", with: "''")
-                    insertValues.append("'\(escaped)'")
-                } else {
-                    insertValues.append("\(value)")
-                }
-            } else {
-                // Check if column has NOT NULL constraint
-                if let info = colInfo, !info.isNullable {
-                    // Provide default based on type
-                    let colType = info.type.lowercased()
-                    switch colType {
-                    case "integer", "int", "bigint", "smallint", "tinyint":
-                        insertValues.append("0")
-                    case "real", "double", "float", "decimal", "numeric":
-                        insertValues.append("0.0")
-                    case "boolean", "bool":
-                        insertValues.append("0")
-                    default:
-                        insertValues.append("''")
-                    }
-                } else {
-                    insertValues.append("NULL")
-                }
-            }
-        }
-
-        let columnsStr = insertColumns.isEmpty ? "" : "(\(insertColumns.joined(separator: ", ")))"
-        let valuesStr = insertValues.isEmpty ? "DEFAULT VALUES" : "VALUES (\(insertValues.joined(separator: ", ")))"
-        let insertSQL = "INSERT INTO \(tableInfo.name) \(columnsStr) \(valuesStr)"
-
-        do {
-            try connection.executeUpdate(insertSQL)
-
-            // Clear pending state
-            pendingNewRowIndex = nil
-
-            // Refresh data from database to get the actual inserted row
-            refresh()
-        } catch {
-            showError(message: error.localizedDescription)
-        }
-    }
-
     private func showError(message: String) {
         if let window = view.window {
             let alert = NSAlert()
@@ -850,8 +878,30 @@ extension ContentViewController: NSTableViewDelegate {
         }
 
         cell?.configure(value: value, isEditable: canEdit)
-        cell?.onEdit = { [weak self] newValue in
-            self?.saveEdit(row: row, column: columnIndex, newValue: newValue)
+
+        // Check if this is the pending new row
+        let isPendingNewRow = (row == pendingNewRowIndex)
+
+        if isPendingNewRow {
+            cell?.isNewRow = true
+            cell?.onCancelNewRow = { [weak self] in
+                self?.cancelNewRow()
+            }
+            cell?.onLocalUpdate = { [weak self] newValue in
+                self?.updateLocalData(row: row, column: columnIndex, newValue: newValue)
+            }
+            cell?.onCommitNewRow = { [weak self] in
+                self?.commitNewRow()
+            }
+            cell?.onEdit = nil  // Don't use normal save for new row
+        } else {
+            cell?.isNewRow = false
+            cell?.onCancelNewRow = nil
+            cell?.onLocalUpdate = nil
+            cell?.onCommitNewRow = nil
+            cell?.onEdit = { [weak self] newValue in
+                self?.saveEdit(row: row, column: columnIndex, newValue: newValue)
+            }
         }
 
         return cell
@@ -1003,6 +1053,8 @@ class EditableCellView: NSTableCellView, NSTextFieldDelegate {
     private var editField: NSTextField!
     var onEdit: ((Any?) -> Void)?
     var onCancelNewRow: (() -> Void)?
+    var onLocalUpdate: ((Any?) -> Void)?  // For new row: update local data only
+    var onCommitNewRow: (() -> Void)?     // For new row: commit to database
     var isNewRow = false
     private var originalValue: String = ""
     private var isEditing = false
@@ -1096,6 +1148,18 @@ class EditableCellView: NSTableCellView, NSTextFieldDelegate {
             cancelEditing()
             return true
         }
+        if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+            // Return key - for new row, commit the row
+            if isNewRow {
+                // First apply any pending local update
+                if isEditing && editField.stringValue != originalValue {
+                    applyLocalUpdate()
+                }
+                finishEditing(cancelled: false)
+                onCommitNewRow?()
+                return true
+            }
+        }
         return false
     }
 
@@ -1106,8 +1170,14 @@ class EditableCellView: NSTableCellView, NSTextFieldDelegate {
         // Check if value changed
         let newString = editField.stringValue
         if newString != originalValue {
-            // Value changed - confirm edit
-            confirmEdit()
+            // Value changed
+            if isNewRow {
+                // For new row: just update local data, don't save to DB yet
+                applyLocalUpdate()
+            } else {
+                // For existing row: confirm edit
+                confirmEdit()
+            }
         } else {
             // No change - just restore display
             finishEditing(cancelled: true)
@@ -1145,6 +1215,25 @@ class EditableCellView: NSTableCellView, NSTextFieldDelegate {
                 }
             }
         }
+    }
+
+    private func applyLocalUpdate() {
+        let newString = editField.stringValue
+        if newString.isEmpty {
+            onLocalUpdate?(nil)
+            valueLabel.stringValue = "NULL"
+            valueLabel.textColor = .systemGray
+        } else {
+            onLocalUpdate?(newString)
+            var displayString = newString
+            let lines = displayString.components(separatedBy: .newlines)
+            if lines.count > 1 {
+                displayString = lines[0] + "..."
+            }
+            valueLabel.stringValue = displayString
+            valueLabel.textColor = .labelColor
+        }
+        finishEditing(cancelled: false)
     }
 
     private func applyEdit() {
