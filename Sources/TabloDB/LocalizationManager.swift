@@ -16,13 +16,15 @@ enum AppLanguage: String, CaseIterable {
     var displayName: String {
         switch self {
         case .system:
-            return localizedStrings[.english]?["settings.language.system"] ?? "System Default"
+            return localizedStrings[.english]?["settings.language.system"] ?? "System"
         case .english:
             return localizedStrings[.english]?["settings.language.english"] ?? "English"
         case .simplifiedChinese:
-            return localizedStrings[.simplifiedChinese]?["settings.language.simplifiedChinese"] ?? "简体中文"
+            return localizedStrings[.simplifiedChinese]?["settings.language.simplifiedChinese"]
+                ?? "简体中文"
         case .traditionalChinese:
-            return localizedStrings[.traditionalChinese]?["settings.language.traditionalChinese"] ?? "繁體中文"
+            return localizedStrings[.traditionalChinese]?["settings.language.traditionalChinese"]
+                ?? "繁體中文"
         }
     }
 }
@@ -35,7 +37,8 @@ final class LocalizationManager {
     var currentLanguage: AppLanguage {
         get {
             if let rawValue = UserDefaults.standard.string(forKey: languageKey),
-               let language = AppLanguage(rawValue: rawValue) {
+                let language = AppLanguage(rawValue: rawValue)
+            {
                 return language
             }
             return .system
@@ -62,7 +65,9 @@ final class LocalizationManager {
         let preferred = Locale.preferredLanguages.first ?? "en"
         if preferred.hasPrefix("zh-Hans") || preferred.hasPrefix("zh-CN") {
             return .simplifiedChinese
-        } else if preferred.hasPrefix("zh-Hant") || preferred.hasPrefix("zh-TW") || preferred.hasPrefix("zh-HK") {
+        } else if preferred.hasPrefix("zh-Hant") || preferred.hasPrefix("zh-TW")
+            || preferred.hasPrefix("zh-HK")
+        {
             return .traditionalChinese
         }
         return .english
@@ -84,11 +89,11 @@ private let localizedStrings: [AppLanguage: [String: String]] = [
         "settings.tab.general": "General",
         "settings.tab.about": "About",
         "settings.theme": "Theme:",
-        "settings.theme.system": "System Default",
+        "settings.theme.system": "System",
         "settings.theme.light": "Light",
         "settings.theme.dark": "Dark",
         "settings.language": "Language:",
-        "settings.language.system": "System Default",
+        "settings.language.system": "System",
         "settings.language.english": "English",
         "settings.language.simplifiedChinese": "Simplified Chinese",
         "settings.language.traditionalChinese": "Traditional Chinese",
@@ -105,7 +110,8 @@ private let localizedStrings: [AppLanguage: [String: String]] = [
         "settings.skipEditConfirm": "Skip edit confirmation:",
         "settings.about.version": "Version",
         "settings.about.copyright": "Copyright © 2026 Jia Liu",
-        "settings.about.description": "A native macOS database GUI supporting multiple data sources.",
+        "settings.about.description":
+            "A native macOS database GUI supporting multiple data sources.",
         "settings.about.checkUpdates": "Check for Updates",
         "settings.about.license": "License",
         "settings.about.notice": "Notice",
@@ -127,11 +133,13 @@ private let localizedStrings: [AppLanguage: [String: String]] = [
         "sidebar.renameTable.rename": "Rename",
         "sidebar.renameTable.cancel": "Cancel",
         "sidebar.emptyTable.title": "Empty Table",
-        "sidebar.emptyTable.message": "Are you sure you want to delete all rows from '%@'? This cannot be undone.",
+        "sidebar.emptyTable.message":
+            "Are you sure you want to delete all rows from '%@'? This cannot be undone.",
         "sidebar.emptyTable.empty": "Empty",
         "sidebar.emptyTable.cancel": "Cancel",
         "sidebar.deleteTable.title": "Delete %@",
-        "sidebar.deleteTable.message": "Are you sure you want to delete '%@'? This cannot be undone.",
+        "sidebar.deleteTable.message":
+            "Are you sure you want to delete '%@'? This cannot be undone.",
         "sidebar.deleteTable.delete": "Delete",
         "sidebar.deleteTable.cancel": "Cancel",
         "sidebar.error.cannotRenameView": "Cannot rename views",
@@ -559,5 +567,5 @@ private let localizedStrings: [AppLanguage: [String: String]] = [
         "edit.confirm.save": "儲存",
         "edit.confirm.cancel": "取消",
         "edit.confirm.dontAsk": "不再詢問",
-    ]
+    ],
 ]

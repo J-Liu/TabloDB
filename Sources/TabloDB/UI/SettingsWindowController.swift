@@ -275,8 +275,7 @@ class SettingsWindowController: NSWindowController {
         container.addSubview(nameLabel)
 
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-        versionLabel = NSTextField(labelWithString: "\(L("settings.about.version")) \(version) (\(build))")
+        versionLabel = NSTextField(labelWithString: "\(L("settings.about.version")) \(version)")
         versionLabel.alignment = .center
         versionLabel.textColor = .secondaryLabelColor
         versionLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -434,7 +433,8 @@ https://github.com/J-Liu/TabloDB/blob/main/LICENSE
 """
 
         let attributedString = NSMutableAttributedString(string: licenseText, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular),
+            .foregroundColor: NSColor.labelColor
         ])
 
         let urlRange = (licenseText as NSString).range(of: "https://github.com/J-Liu/TabloDB/blob/main/LICENSE")
