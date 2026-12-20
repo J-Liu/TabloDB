@@ -248,7 +248,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             settingsWindowController?.selectTab(index: 0)
         }
         settingsWindowController?.showWindow(nil)
-        settingsWindowController?.window?.makeKeyAndOrderFront(nil)
+        if let window = settingsWindowController?.window, window.attachedSheet == nil {
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            settingsWindowController?.window?.orderFront(nil)
+        }
     }
 
     func showAbout() {
@@ -258,7 +262,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             settingsWindowController?.selectTab(index: 1)
         }
         settingsWindowController?.showWindow(nil)
-        settingsWindowController?.window?.makeKeyAndOrderFront(nil)
+        if let window = settingsWindowController?.window, window.attachedSheet == nil {
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            settingsWindowController?.window?.orderFront(nil)
+        }
     }
 
     func checkForUpdates() {
