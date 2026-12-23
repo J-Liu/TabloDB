@@ -352,10 +352,35 @@ class SettingsWindowController: NSWindowController {
     private func setupKeyHandlers() {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self = self, self.window?.isVisible == true else { return event }
+
+            // If there's an attached sheet, handle shortcuts for sheet
+            if let sheet = self.window?.attachedSheet {
+                // ESC key - close sheet
+                if event.keyCode == 53 {
+                    self.window?.endSheet(sheet)
+                    return nil
+                }
+                // Cmd+W - close sheet
+                if event.type == .keyDown && event.modifierFlags.contains(.command) && event.keyCode == 13 {
+                    self.window?.endSheet(sheet)
+                    return nil
+                }
+                // Let other events pass to sheet
+                return event
+            }
+
+            // ESC key
             if event.keyCode == 53 {
                 self.window?.close()
                 return nil
             }
+
+            // Cmd+W
+            if event.type == .keyDown && event.modifierFlags.contains(.command) && event.keyCode == 13 {
+                self.window?.close()
+                return nil
+            }
+
             return event
         }
     }
