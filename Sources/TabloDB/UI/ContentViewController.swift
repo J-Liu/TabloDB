@@ -67,13 +67,13 @@ class ContentViewController: NSViewController {
             toolbarStack.bottomAnchor.constraint(equalTo: toolbarView.bottomAnchor)
         ])
 
-        prevButton = NSButton(title: "Previous", target: self, action: #selector(previousPage))
+        prevButton = NSButton(title: L("table.previous"), target: self, action: #selector(previousPage))
         prevButton.isEnabled = false
 
-        nextButton = NSButton(title: "Next", target: self, action: #selector(nextPage))
+        nextButton = NSButton(title: L("table.next"), target: self, action: #selector(nextPage))
         nextButton.isEnabled = false
 
-        pageInfoLabel = NSTextField(labelWithString: "No data")
+        pageInfoLabel = NSTextField(labelWithString: L("table.noData"))
         pageInfoLabel.alignment = .center
 
         let spacer = NSView()
@@ -134,6 +134,22 @@ class ContentViewController: NSViewController {
         view.wantsLayer = true
         showEmptyState()
         setupKeyboardShortcut()
+        setupLanguageObserver()
+    }
+
+    private func setupLanguageObserver() {
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(languageDidChange),
+            name: .languageChanged,
+            object: nil
+        )
+    }
+
+    @objc private func languageDidChange() {
+        prevButton.title = L("table.previous")
+        nextButton.title = L("table.next")
+        updatePageInfo()
     }
 
     private func setupKeyboardShortcut() {
@@ -387,7 +403,7 @@ class ContentViewController: NSViewController {
 
     private func updatePageInfo() {
         guard queryResult != nil else {
-            pageInfoLabel.stringValue = "No data"
+            pageInfoLabel.stringValue = L("table.noData")
             prevButton.isEnabled = false
             nextButton.isEnabled = false
             return

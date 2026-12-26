@@ -231,7 +231,7 @@ class SettingsWindowController: NSWindowController {
         logPathField = NSTextField()
         logPathField.isEditable = false
         logPathField.isSelectable = true
-        logPathField.stringValue = LogManager.shared.logPath
+        logPathField.stringValue = (LogManager.shared.logPath as NSString).abbreviatingWithTildeInPath
         logPathField.widthAnchor.constraint(equalToConstant: controlWidth).isActive = true
 
         let logRow = NSStackView(views: [logEnabledCheckbox, logPathField])
@@ -416,7 +416,7 @@ class SettingsWindowController: NSWindowController {
     @objc private func logEnabledChanged(_ sender: NSButton) {
         let enabled = sender.state == .on
         LogManager.shared.isEnabled = enabled
-        logPathField.stringValue = LogManager.shared.logPath
+        logPathField.stringValue = (LogManager.shared.logPath as NSString).abbreviatingWithTildeInPath
     }
 
     @objc private func editConfirmChanged(_ sender: NSButton) {

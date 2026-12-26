@@ -152,6 +152,8 @@ private let localizedStrings: [AppLanguage: [String: String]] = [
         // Table View
         "table.loading": "Loading...",
         "table.noData": "No data",
+        "table.previous": "Previous",
+        "table.next": "Next",
         "table.error": "Error",
         "table.rowCount": "%d rows",
         "table.page": "Page %d of %d",
@@ -313,6 +315,8 @@ private let localizedStrings: [AppLanguage: [String: String]] = [
         // Table View
         "table.loading": "加载中...",
         "table.noData": "无数据",
+        "table.previous": "上一页",
+        "table.next": "下一页",
         "table.error": "错误",
         "table.rowCount": "%d 行",
         "table.page": "第 %d 页，共 %d 页",
@@ -474,6 +478,8 @@ private let localizedStrings: [AppLanguage: [String: String]] = [
         // Table View
         "table.loading": "載入中...",
         "table.noData": "無資料",
+        "table.previous": "上一頁",
+        "table.next": "下一頁",
         "table.error": "錯誤",
         "table.rowCount": "%d 列",
         "table.page": "第 %d 頁，共 %d 頁",
